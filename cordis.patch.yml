@@ -1,0 +1,7 @@
+# A single dedicated gateway plugin. It connects lazily to the running OpenIDEA
+# IDE's loopback MCP endpoint (read from the IDE's own mcp/server.json), so no
+# `openidea --mcp-stdio` child process is spawned and no tool catalog is kept in
+# the system prompt. The only always-registered tool is `openidea`.
+- insert:
+    - id: openidea-mcp
+      name: '@pianner/dsh-openidea-mcp'

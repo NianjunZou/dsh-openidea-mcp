@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "OpenIDEA IDE 工具网关",
+    "description": "直连运行中的 OpenIDEA IDE，内置语言服务索引与代码能力；单一 openidea 工具按需发现并调用全部 IDE 工具，不启动额外进程。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

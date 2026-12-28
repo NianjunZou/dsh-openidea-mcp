@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "OpenIDEA IDE tool gateway",
+    "description": "Connects directly to the running OpenIDEA IDE and exposes all of its tools through one on-demand openidea gateway, without spawning another process.",
+    "detail": "docs/DETAIL.md"
+  }
+}
