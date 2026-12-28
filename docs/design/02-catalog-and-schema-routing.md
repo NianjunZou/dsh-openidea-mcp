@@ -24,8 +24,8 @@ OpenIDEA IDE 内置约 60+ 工具，若全部写入模型工具定义或系统�
 
 | 调用形态 | 判定条件 | 行为与返回 | 是否触发 IDE 执行 |
 |---|---|---|---|
-| **浏览分组目录** | `tool` 省略或为空串（可带 `group`） | 拉取并缓存 `tools/list`，按 10 个功能域或指定 `group` 渲染紧凑列表与首行摘要 | 否 |
-| **查看实时 Schema** | `tool` 非空，且 `arguments === undefined` | 精确（或唯一大小写不敏感）匹配工具，返回完整 `description` 与实时 `inputSchema` JSON | 否 |
+| **浏览分组目录** | `tool` 省略或为空串（可带 `group` / `refresh`） | 拉取并缓存 `tools/list`（`refresh: true` 时强制清空缓存），按 10 个功能域或指定 `group` 渲染紧凑列表、只读/破坏性注解与首行摘要 | 否 |
+| **查看实时 Schema** | `tool` 非空，且 `arguments === undefined` | 精确（或唯一大小写不敏感）匹配工具，返回工具注解、完整 `description` 与实时 `inputSchema` JSON | 否 |
 | **执行目标工具** | `tool` 非空，且 `arguments` 为普通对象 | 校验工具存在（未知则给纠错建议），按需补全 `projectPath`，转发 `tools/call` 并渲染文本结果 | 是 |
 
 - 若 `args` 非对象或 `arguments` 非普通对象（如数组/`null`），立即拒绝并给出中文用法提示。

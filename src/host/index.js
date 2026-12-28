@@ -2,13 +2,13 @@
  * @pianner/dsh-openidea-mcp — a compact gateway to the running OpenIDEA IDE's MCP server.
  *
  * Why this shape:
- * - Direct HTTP to the IDE's own loopback MCP endpoint (`server.json`) instead of
- *   spawning `openidea --mcp-stdio`: no extra process, no startup wait, and a new
- *   connection is opened automatically when the IDE restarts with a new port/token.
+ * - Direct HTTP to the IDE's own loopback MCP endpoint (`server.json` / `servers/*.json`)
+ *   instead of spawning `openidea --mcp-stdio`: no extra process, no startup wait,
+ *   and a new connection is opened automatically when the IDE restarts with a new
+ *   port or token.
  * - One always-present `openidea` tool instead of an on-demand catalog in the
  *   system prompt. Discovery (`openidea {}`), schema help (omit `arguments`) and
- *   invocation (`tool` + `arguments`) all live behind that single schema, so every
- *   tool stays reachable with a fraction of the prompt cost and one fewer step.
+ *   invocation (`tool` + `arguments`) all live behind that single schema.
  * - The workspace still owns all source/search/edit/run operations; this plugin
  *   only translates tool calls and injects concise usage guidance.
  *
@@ -25,7 +25,7 @@ export const inject = ['tools']
 const USAGE = `## OpenIDEA IDE tools — \`openidea\`
 The user's OpenIDEA IDE indexes the projects it has open or serves in the background. For code work in those projects, use \`openidea\` before falling back to shell \`grep\`/\`find\`/\`read\`: it searches symbols, references, call hierarchies, files and text through the IDE's live index and language servers, and can also inspect problems, git diffs, run/debug sessions, databases and dev containers.
 
-- \`openidea {}\` → grouped catalog of all tools (add \`group\`, e.g. "search", "git", "debug", "database").
+- \`openidea {}\` → grouped catalog of all tools (add \`group\`, e.g. "search", "git", "debug", "database"; pass \`refresh: true\` if IDE plugins changed).
 - \`openidea {tool:"search_symbol"}\` → that tool's description and exact argument schema (omitting \`arguments\` never executes).
 - \`openidea {tool:"search_symbol", arguments:{query:"ClusterService", projectPath:"/abs/repo"}}\` → run it.
 - Always pass \`projectPath\` (repo/worktree root or subdirectory). If omitted, the current session working directory is used when the tool accepts \`projectPath\`.
@@ -46,7 +46,7 @@ function isPlainObject(value) {
 }
 
 /**
- * Register the gateway tool.
+ * Register the gateway tool and bind client cleanup to the plugin lifecycle.
  * @param ctx - Cordis plugin context (needs `tools`).
  */
 export function apply(ctx) {
@@ -71,6 +71,10 @@ export function apply(ctx) {
           type: 'string',
           description: 'Catalog filter: workspace, search, git, edit, run, debug, database, devcontainer, automation, http, other. Only used when tool is omitted.',
         },
+        refresh: {
+          type: 'boolean',
+          description: 'Force-refresh the cached OpenIDEA tool catalog before listing or inspecting schemas.',
+        },
       },
       additionalProperties: false,
     },
@@ -87,13 +91,13 @@ export function apply(ctx) {
       if (!isPlainObject(args)) throw new Error('openidea 的参数必须是一个对象。')
       const toolName = typeof args.tool === 'string' ? args.tool.trim() : ''
       const group = typeof args.group === 'string' && args.group.trim().length > 0 ? args.group.trim() : undefined
+      const refresh = args.refresh === true
       const signal = exec?.signal
 
+      const tools = await client.listTools(signal, { refresh })
       if (toolName === '') {
-        const tools = await client.listTools(signal)
         return catalogText(tools, { group })
       }
-      const tools = await client.listTools(signal)
 
       if (args.arguments === undefined) return describeTool(tools, toolName)
       if (!isPlainObject(args.arguments)) throw new Error('`arguments` 必须是对象；查看参数结构请省略 arguments 再调用一次。')
@@ -112,5 +116,13 @@ export function apply(ctx) {
     },
   }
 
-  ctx.tools.register(tool)
+  const unregister = ctx.tools.register(tool)
+  const cleanup = () => {
+    if (typeof unregister === 'function') unregister()
+    client.reset()
+  }
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => () => client.reset())
+  }
+  return cleanup
 }

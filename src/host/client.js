@@ -2,49 +2,152 @@
  * Minimal MCP Streamable-HTTP client for the OpenIDEA IDE's built-in server.
  *
  * Why not the generic MCP client? OpenIDEA publishes a fresh loopback port and
- * bearer token in `mcp/server.json` whenever the app starts. A dedicated client
- * can re-read that registration on demand, so it survives an IDE restart
- * without spawning a second `openidea --mcp-stdio` process or restarting DSH.
+ * bearer token in `mcp/server.json` (and per-window `mcp/servers/<pid>-<port>.json`)
+ * whenever the app starts. A dedicated client re-reads that registration on
+ * demand, so it survives an IDE restart without spawning `openidea --mcp-stdio`
+ * or restarting DSH.
  *
  * @module @pianner/dsh-openidea-mcp/client
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export const DEFAULT_SERVER_JSON = join(
-  homedir(), 'Library', 'Application Support', 'ai.l0ng.openidea', 'mcp', 'server.json',
-)
 export const DEFAULT_TIMEOUT_MS = 120_000
 const PROTOCOL_VERSION = '2025-06-18'
 
 /**
- * Read OpenIDEA's live MCP registration. Never include the token in an error.
- * @param env - environment override hook.
- * @returns connection facts for the running IDE.
+ * Resolve OpenIDEA's application data directory across platforms, honoring
+ * `OPENIDEA_DATA_DIR` when provided.
  */
-export function readServerInfo(env = process.env) {
-  const file = env.OPENIDEA_MCP_SERVER_JSON || DEFAULT_SERVER_JSON
-  let info
-  try {
-    info = JSON.parse(readFileSync(file, 'utf8'))
-  } catch (error) {
-    throw new Error(`无法读取 OpenIDEA 的 MCP 登记文件（${file}）：${error?.message ?? error}。请确认 OpenIDEA 正在运行。`)
+export function resolveDataDir(env = process.env, platform = process.platform, home = homedir()) {
+  if (typeof env.OPENIDEA_DATA_DIR === 'string' && env.OPENIDEA_DATA_DIR.trim().length > 0) {
+    return env.OPENIDEA_DATA_DIR.trim()
   }
+  if (platform === 'darwin') {
+    return join(home, 'Library', 'Application Support', 'ai.l0ng.openidea')
+  }
+  if (platform === 'win32') {
+    const appData = typeof env.APPDATA === 'string' && env.APPDATA.trim().length > 0
+      ? env.APPDATA.trim()
+      : join(home, 'AppData', 'Roaming')
+    return join(appData, 'ai.l0ng.openidea')
+  }
+  const xdgData = typeof env.XDG_DATA_HOME === 'string' && env.XDG_DATA_HOME.trim().length > 0
+    ? env.XDG_DATA_HOME.trim()
+    : join(home, '.local', 'share')
+  return join(xdgData, 'ai.l0ng.openidea')
+}
+
+export const DEFAULT_SERVER_JSON = join(resolveDataDir(), 'mcp', 'server.json')
+
+/**
+ * Normalize and enforce a loopback-only address. OpenIDEA may advertise `0.0.0.0`
+ * or `::` when listening on all local interfaces; map those to loopback and
+ * reject non-loopback hosts.
+ */
+export function normalizeLoopbackAddress(rawAddress) {
+  const raw = typeof rawAddress === 'string' ? rawAddress.trim() : ''
+  const unbracketed = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw
+  let host = unbracketed.length > 0 ? unbracketed : '127.0.0.1'
+  if (host === '0.0.0.0') host = '127.0.0.1'
+  if (host === '::') host = '::1'
+
+  const lower = host.toLowerCase()
+  const isLoopback = lower === 'localhost'
+    || lower === '::1'
+    || /^127(?:\.\d{1,3}){3}$/.test(lower)
+  if (!isLoopback) {
+    throw new Error(`OpenIDEA MCP 仅允许连接本机回环地址，拒绝非回环主机：${host}`)
+  }
+  return host.includes(':') ? `[${host}]` : host
+}
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code !== 'ESRCH'
+  }
+}
+
+function parseServerFile(file) {
+  const info = JSON.parse(readFileSync(file, 'utf8'))
   const port = Number(info?.port)
   const token = typeof info?.token === 'string' ? info.token : ''
   if (!Number.isInteger(port) || port <= 0 || token.length === 0) {
     throw new Error(`OpenIDEA 的 MCP 登记文件不完整（${file}）：缺少 port 或 token。请重启 OpenIDEA 后重试。`)
   }
-  const address = typeof info?.address === 'string' && info.address.length > 0 ? info.address : '127.0.0.1'
+  const host = normalizeLoopbackAddress(info?.address)
   return {
-    url: `http://${address}:${port}/mcp`,
+    url: `http://${host}:${port}/mcp`,
     token,
     pid: info?.pid,
     version: info?.version,
     file,
   }
+}
+
+/**
+ * Read OpenIDEA's live MCP registration. Checks `OPENIDEA_MCP_SERVER_JSON` first,
+ * then `<dataDir>/mcp/server.json`, falling back to live instances under
+ * `<dataDir>/mcp/servers/*.json` if the primary file is missing or stale.
+ * Never includes the token in an error.
+ * @param env - environment override hook.
+ * @returns connection facts for the running IDE.
+ */
+export function readServerInfo(env = process.env) {
+  const explicitFile = typeof env.OPENIDEA_MCP_SERVER_JSON === 'string' && env.OPENIDEA_MCP_SERVER_JSON.length > 0
+    ? env.OPENIDEA_MCP_SERVER_JSON
+    : undefined
+  if (explicitFile !== undefined) {
+    try {
+      return parseServerFile(explicitFile)
+    } catch (error) {
+      if (error instanceof Error && /登记文件不完整|仅允许连接本机回环地址/.test(error.message)) throw error
+      throw new Error(`无法读取 OpenIDEA 的 MCP 登记文件（${explicitFile}）：${error?.message ?? error}。请确认 OpenIDEA 正在运行。`, { cause: error })
+    }
+  }
+
+  const mcpDir = join(resolveDataDir(env), 'mcp')
+  const primaryFile = join(mcpDir, 'server.json')
+  let primaryError
+  try {
+    const primary = parseServerFile(primaryFile)
+    if (isProcessAlive(primary.pid)) return primary
+    primaryError = new Error(`OpenIDEA 登记进程（pid=${primary.pid}）已退出`)
+  } catch (error) {
+    primaryError = error
+  }
+
+  const serversDir = join(mcpDir, 'servers')
+  try {
+    const candidates = readdirSync(serversDir)
+      .filter((entry) => entry.endsWith('.json'))
+      .map((entry) => {
+        const full = join(serversDir, entry)
+        return { full, mtimeMs: statSync(full).mtimeMs }
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    for (const candidate of candidates) {
+      try {
+        const parsed = parseServerFile(candidate.full)
+        if (isProcessAlive(parsed.pid)) return parsed
+      } catch {
+        continue
+      }
+    }
+  } catch {
+    // Ignore missing servers/ directory and surface primary error below.
+  }
+
+  if (primaryError instanceof Error && /登记文件不完整|仅允许连接本机回环地址/.test(primaryError.message)) {
+    throw primaryError
+  }
+  throw new Error(`无法读取 OpenIDEA 的 MCP 登记文件（${primaryFile}）：${primaryError?.message ?? primaryError}。请确认 OpenIDEA 正在运行。`)
 }
 
 /**
@@ -76,9 +179,19 @@ export function toolResultText(result) {
   const blocks = Array.isArray(result?.content) ? result.content : []
   const parts = []
   for (const block of blocks) {
-    if (block?.type === 'text' && typeof block.text === 'string') parts.push(block.text)
-    else if (block?.type === 'resource' && typeof block.resource?.text === 'string') parts.push(block.resource.text)
-    else if (block?.type !== undefined) parts.push(`[${block.type} content from OpenIDEA omitted]`)
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      parts.push(block.text)
+    } else if (block?.type === 'resource' && typeof block.resource?.text === 'string') {
+      parts.push(block.resource.text)
+    } else if (block?.type === 'resource_link' && typeof block.uri === 'string') {
+      const label = typeof block.name === 'string' && block.name.length > 0 ? `${block.name} (${block.uri})` : block.uri
+      parts.push(`[resource_link: ${label}]`)
+    } else if (block?.type === 'image') {
+      const mime = typeof block.mimeType === 'string' && block.mimeType.length > 0 ? ` (${block.mimeType})` : ''
+      parts.push(`[image${mime} content from OpenIDEA omitted]`)
+    } else if (block?.type !== undefined) {
+      parts.push(`[${block.type} content from OpenIDEA omitted]`)
+    }
   }
   if (parts.length === 0 && result?.structuredContent !== undefined) {
     parts.push(JSON.stringify(result.structuredContent))
@@ -168,7 +281,7 @@ export class OpenIdeaClient {
       })
     } catch (error) {
       if (signal?.aborted) throw error
-      throw new Error(`无法连接 OpenIDEA MCP 服务（${server.url}）：${error?.cause?.code ?? error?.cause?.message ?? error?.message ?? error}。请确认 OpenIDEA 正在运行。`)
+      throw new Error(`无法连接 OpenIDEA MCP 服务（${server.url}）：${error?.cause?.code ?? error?.cause?.message ?? error?.message ?? error}。请确认 OpenIDEA 正在运行。`, { cause: error })
     }
     const text = await response.text()
     if (!response.ok) {
@@ -231,9 +344,11 @@ export class OpenIdeaClient {
 
   /**
    * List every tool the running IDE advertises. Cached for this session; the
-   * cache clears whenever the IDE registration changes or the session resets.
+   * cache clears whenever the IDE registration changes, the session resets, or
+   * `refresh: true` is passed.
    */
-  async listTools(signal) {
+  async listTools(signal, { refresh = false } = {}) {
+    if (refresh) this.tools = undefined
     if (this.tools !== undefined) return this.tools
     const result = await this.#sessionRequest('tools/list', {}, signal)
     const tools = Array.isArray(result?.tools) ? result.tools : []

@@ -43,10 +43,11 @@ stateDiagram-v2
 
 ## 3. 关键机制详解
 
-### 3.1 登记发现与令牌隔离（`readServerInfo`）
-- 优先读取 `env.OPENIDEA_MCP_SERVER_JSON`，缺省回退至 `~/Library/Application Support/ai.l0ng.openidea/mcp/server.json`。
-- 严格校验 `Number.isInteger(port) && port > 0` 与非空字符串 `token`；`address` 缺失时默认 `127.0.0.1`。
-- `token` 仅随返回对象存于内存并直接注入 `Authorization: Bearer <token>`，绝不出现在抛出的异常文本中。
+### 3.1 登记发现、多实例兜底与令牌隔离（`readServerInfo`）
+- 优先读取 `env.OPENIDEA_MCP_SERVER_JSON`；未设置时按 `resolveDataDir(env, platform, home)` 跨平台解析目录（优先 `OPENIDEA_DATA_DIR`，其次 macOS `Application Support` / Linux `XDG_DATA_HOME` / Windows `APPDATA`）。
+- 先读取 `<dataDir>/mcp/server.json` 并校验 `pid` 存活（`process.kill(pid, 0)`）；若主文件缺失、损坏或对应进程已退出，则扫描 `<dataDir>/mcp/servers/*.json`（按 `mtime` 降序），自动接管最新存活实例。
+- `normalizeLoopbackAddress()` 将 `0.0.0.0` 归一化为 `127.0.0.1`、`::` 归一化为 `[::1]`，并严格拒绝任何非回环主机地址。
+- 严格校验 `Number.isInteger(port) && port > 0` 与非空字符串 `token`；`token` 仅随返回对象存于内存并直接注入 `Authorization: Bearer <token>`，绝不出现在抛出的异常文本中。
 
 ### 3.2 单飞会话建立与并发防抖（`ensureSession`）
 - 每次调用先比较当前缓存的 `this.opened`（`{ url, token }`）与最新 `server.json`；只要任一变化立即执行 `reset()` 清空 `session` 与 `tools` 目录缓存。

@@ -74,6 +74,16 @@ export function summaryOf(tool, maxLength = 110) {
   return `${first.slice(0, Math.max(0, maxLength - 1))}…`
 }
 
+/** Compact MCP tool annotation hints when declared by OpenIDEA. */
+export function hintsOf(tool) {
+  const annotations = tool?.annotations
+  if (annotations === null || typeof annotations !== 'object') return ''
+  const tags = []
+  if (annotations.readOnlyHint === true) tags.push('read-only')
+  if (annotations.destructiveHint === true) tags.push('destructive')
+  return tags.length > 0 ? ` [${tags.join(', ')}]` : ''
+}
+
 /**
  * Render the grouped tool catalog.
  * @param tools - MCP tool descriptors.
@@ -102,7 +112,8 @@ export function catalogText(tools, { group } = {}) {
     lines.push(`[${key}] ${bucket.title}`)
     for (const tool of bucket.tools) {
       const summary = summaryOf(tool)
-      lines.push(`  - ${tool.name}${summary === '' ? '' : ` — ${summary}`}`)
+      const hints = hintsOf(tool)
+      lines.push(`  - ${tool.name}${hints}${summary === '' ? '' : ` — ${summary}`}`)
     }
     lines.push('')
   }
@@ -143,8 +154,9 @@ export function describeTool(tools, name) {
     const suggestions = suggestTools(tools, name)
     throw new Error(`OpenIDEA 没有工具 "${name}"${suggestions.length > 0 ? `；相近的有：${suggestions.join(', ')}` : ''}。调用 openidea {} 查看全部工具。`)
   }
+  const hints = hintsOf(tool)
   return [
-    `${tool.name}`,
+    `${tool.name}${hints}`,
     String(tool.description ?? '').trim(),
     '',
     `input schema: ${JSON.stringify(tool.inputSchema ?? { type: 'object', properties: {} })}`,

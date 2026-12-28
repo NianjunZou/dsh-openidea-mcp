@@ -35,10 +35,11 @@ updated: 2026-12-29
 
 ## 2. OpenIDEA MCP 协议契约
 
-### 2.1 注册发现文件（`server.json`）
-- 默认路径：`~/Library/Application Support/ai.l0ng.openidea/mcp/server.json`（可通过环境变量 `OPENIDEA_MCP_SERVER_JSON` 覆盖）。
-- 必需字段：`port`（正整数）、`token`（非空字符串）；可选 `address`（默认 `127.0.0.1`）、`pid`、`version`。
-- 端点地址：`http://${address}:${port}/mcp`。
+### 2.1 注册发现文件（`server.json` 与 `servers/*.json`）
+- 数据目录解析（`resolveDataDir`）：优先 `OPENIDEA_DATA_DIR`，缺省按平台定位 `ai.l0ng.openidea` 目录（macOS `~/Library/Application Support`、Linux `$XDG_DATA_HOME` 或 `~/.local/share`、Windows `%APPDATA%`）。可通过 `OPENIDEA_MCP_SERVER_JSON` 直接指定登记文件路径。
+- 发现文件：主登记 `<dataDir>/mcp/server.json`，多窗口实例 `<dataDir>/mcp/servers/<pid>-<port>.json`；主文件进程退出时自动按最近修改时间降序回退至存活实例。
+- 必需字段：`port`（正整数）、`token`（非空字符串）；可选 `address`（默认 `127.0.0.1`；通配地址 `0.0.0.0`/`::` 归一化为回环，非回环地址拒收）、`pid`、`version`。
+- 端点地址：`http://${host}:${port}/mcp`（仅支持 `POST`）。
 
 ### 2.2 MCP Streamable HTTP（`2025-06-18`）
 - 请求头：
