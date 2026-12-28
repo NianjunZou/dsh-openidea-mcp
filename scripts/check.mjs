@@ -55,6 +55,8 @@ if (!iconStat.isFile() || iconStat.size === 0 || iconStat.size > 256 * 1024) {
 const REQUIRED_DOCS = [
   'docs/README.md',
   'docs/DESIGN.md',
+  'docs/design/01-transport-and-session-lifecycle.md',
+  'docs/design/02-catalog-and-schema-routing.md',
   'docs/CONTRACTS.md',
   'docs/STANDARDS.md',
   'docs/DETAIL.md',

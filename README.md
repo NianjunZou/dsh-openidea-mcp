@@ -29,7 +29,9 @@ openidea { tool: "search_symbol", arguments: { query: "ClusterService" } }
 
 - Developer & AI Agent Guide: [AGENTS.md](AGENTS.md)
 - Documentation Map: [docs/README.md](docs/README.md)
-- System Design Document: [docs/DESIGN.md](docs/DESIGN.md)
+- Master System Design Document: [docs/DESIGN.md](docs/DESIGN.md)
+  - [01 — Streamable HTTP Transport, `server.json` Discovery & Session Lifecycle](docs/design/01-transport-and-session-lifecycle.md)
+  - [02 — Domain Catalog, Schema Inspection & `projectPath` Routing](docs/design/02-catalog-and-schema-routing.md)
 - Host & MCP External Contracts: [docs/CONTRACTS.md](docs/CONTRACTS.md)
 - Engineering Compliance & Upgrade Standards: [docs/STANDARDS.md](docs/STANDARDS.md)
 - Plugin Manager Details: [docs/DETAIL.md](docs/DETAIL.md) / [docs/DETAIL.zh.md](docs/DETAIL.zh.md)
@@ -39,5 +41,6 @@ openidea { tool: "search_symbol", arguments: { query: "ClusterService" } }
 ## Verification
 
 ```sh
+npm ci
 npm run check
 ```
